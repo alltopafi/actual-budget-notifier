@@ -270,6 +270,32 @@ process.on('SIGTERM', () => {
   process.exit(0);
 });
 
+// @actual-app/api schedules background work (e.g. advanceSchedulesService) on
+// timers. If a budget fails to open or is closed before that work runs, it
+// throws on a null database outside any of our awaits and would kill the
+// process. Each scan re-inits the API, so log those and keep running; any
+// other uncaught error still exits.
+const isActualApiBackgroundError = (err: unknown): boolean =>
+  err instanceof Error && typeof err.stack === 'string' && err.stack.includes('@actual-app/api');
+
+process.on('uncaughtException', (err) => {
+  if (isActualApiBackgroundError(err)) {
+    console.error('Ignoring background error from @actual-app/api:', err);
+    return;
+  }
+  console.error('Uncaught exception, exiting:', err);
+  process.exit(1);
+});
+
+process.on('unhandledRejection', (reason) => {
+  if (isActualApiBackgroundError(reason)) {
+    console.error('Ignoring background rejection from @actual-app/api:', reason);
+    return;
+  }
+  console.error('Unhandled rejection, exiting:', reason);
+  process.exit(1);
+});
+
 main().catch(error => {
   console.error('Fatal startup error:', error);
   process.exit(1);
