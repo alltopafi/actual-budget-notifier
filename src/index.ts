@@ -4,6 +4,7 @@ import * as http from 'http';
 import * as crypto from 'crypto';
 import * as cron from 'node-cron';
 import { loadState } from './state';
+import { MessageTracker } from './messageTracker';
 import { checkNewTransactions, NotifierConfig, sendDailyReport } from './notifier';
 
 // Override console methods to automatically prefix logs with an ISO timestamp
@@ -137,6 +138,14 @@ async function main() {
   const stateFilePath = getOptionalEnv('STATE_FILE_PATH', 'data/state.json');
   const triggerBankSync = getOptionalEnv('TRIGGER_BANK_SYNC', 'false').toLowerCase() === 'true';
 
+  const retentionDaysStr = getOptionalEnv('MESSAGE_RETENTION_DAYS', '0');
+  const messageRetentionDays = Number(retentionDaysStr);
+  if (isNaN(messageRetentionDays) || messageRetentionDays < 0) {
+    console.error(`Invalid MESSAGE_RETENTION_DAYS: ${retentionDaysStr}. Must be 0 (keep forever) or a positive number.`);
+    process.exit(1);
+  }
+  const messageStorePath = path.resolve(getOptionalEnv('MESSAGE_STORE_PATH', 'data/discord-messages.json'));
+
   const config: NotifierConfig = {
     actualServerUrl,
     actualServerPassword,
@@ -167,6 +176,7 @@ async function main() {
   console.log(`Daily Report Cron:  ${config.dailyReportCron} (${config.dailyReportTz})`);
   console.log(`Daily Report Style: ${config.dailyReportStyle}`);
   console.log(`API Key Required:   ${apiKey ? 'Yes' : 'No'}`);
+  console.log(`Message Retention:  ${messageRetentionDays > 0 ? `${messageRetentionDays} day(s)` : 'Keep forever'}`);
   console.log(`Data Directory:     ${config.actualDataDir}`);
   console.log(`State File Path:    ${config.stateFilePath}`);
   console.log('---------------------');
@@ -175,6 +185,11 @@ async function main() {
   console.log(`Loading state from ${config.stateFilePath}...`);
   const state = loadState(config.stateFilePath);
   console.log(`State loaded. Currently tracking ${Object.keys(state.notifiedTransactions).length} transaction(s).`);
+
+  const tracker = new MessageTracker(messageStorePath, messageRetentionDays);
+  if (tracker.enabled) {
+    console.log(`Tracking ${tracker.count} Discord message(s) for deletion after ${messageRetentionDays} day(s) (${messageStorePath}).`);
+  }
 
   // Validate port configuration
   const portStr = getOptionalEnv('PORT', '3000');
@@ -193,9 +208,14 @@ async function main() {
     }
     isScanning = true;
     try {
-      await checkNewTransactions(config, state);
+      await checkNewTransactions(config, state, tracker);
     } catch (error) {
       console.error('Scan execution failed:', error);
+    }
+    try {
+      await tracker.deleteExpired(config.discordWebhookUrl);
+    } catch (error) {
+      console.error('Deleting old Discord messages failed:', error);
     } finally {
       isScanning = false;
     }
@@ -218,7 +238,7 @@ async function main() {
     isScanning = true;
     console.log('\n--- Starting Daily Budget Report Scan ---');
     try {
-      await sendDailyReport(config);
+      await sendDailyReport(config, tracker);
       console.log('--- Daily Budget Report Scan Completed ---');
     } catch (err) {
       console.error('Failed to run daily budget report:', err);

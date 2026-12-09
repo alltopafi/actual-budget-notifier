@@ -1,3 +1,5 @@
+import { MessageTracker, withWait } from './messageTracker';
+
 export interface TransactionRecord {
   id: string;
   date: string;
@@ -93,7 +95,7 @@ function buildEmbedForTransaction(tx: TransactionRecord): any {
 /**
  * Sends a list of transactions to Discord in batches of up to 10 embeds.
  */
-export async function sendDiscordNotification(webhookUrl: string, transactions: TransactionRecord[]): Promise<void> {
+export async function sendDiscordNotification(webhookUrl: string, transactions: TransactionRecord[], tracker?: MessageTracker): Promise<void> {
   if (transactions.length === 0) return;
 
   console.log(`Preparing to send ${transactions.length} transaction notification(s) to Discord...`);
@@ -107,7 +109,7 @@ export async function sendDiscordNotification(webhookUrl: string, transactions: 
     const payload = { embeds };
 
     try {
-      const response = await fetch(webhookUrl, {
+      const response = await fetch(withWait(webhookUrl), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -120,6 +122,7 @@ export async function sendDiscordNotification(webhookUrl: string, transactions: 
         console.error(`Failed to send webhook chunk to Discord. Status: ${response.status} ${response.statusText}. Response: ${errorText}`);
       } else {
         console.log(`Successfully sent batch of ${chunk.length} notifications to Discord.`);
+        await recordSentMessage(response, tracker);
       }
     } catch (error) {
       console.error('Network error sending webhook to Discord:', error);
@@ -136,14 +139,14 @@ export async function sendDiscordNotification(webhookUrl: string, transactions: 
  * Sends a custom embed daily report (or array of embeds) directly to the Discord webhook.
  * Sends each embed as a separate message to prevent hitting Discord's 6000-character total limit.
  */
-export async function sendDiscordReport(webhookUrl: string, embeds: any | any[]): Promise<void> {
+export async function sendDiscordReport(webhookUrl: string, embeds: any | any[], tracker?: MessageTracker): Promise<void> {
   const embedList = Array.isArray(embeds) ? embeds : [embeds];
 
   for (const embed of embedList) {
     const payload = { embeds: [embed] };
 
     try {
-      const response = await fetch(webhookUrl, {
+      const response = await fetch(withWait(webhookUrl), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -156,6 +159,7 @@ export async function sendDiscordReport(webhookUrl: string, embeds: any | any[])
         console.error(`Failed to send Discord daily report embed. Status: ${response.status} ${response.statusText}. Response: ${errorText}`);
       } else {
         console.log('Successfully sent Daily Budget Report embed to Discord.');
+        await recordSentMessage(response, tracker);
       }
     } catch (error) {
       console.error('Network error sending daily report embed to Discord:', error);
@@ -163,5 +167,20 @@ export async function sendDiscordReport(webhookUrl: string, embeds: any | any[])
 
     // Add a short delay between consecutive messages to prevent rate limit issues
     await new Promise(resolve => setTimeout(resolve, 500));
+  }
+}
+
+/**
+ * Reads the created message's id from a wait=true webhook response and tracks it for later deletion.
+ */
+async function recordSentMessage(response: Response, tracker?: MessageTracker): Promise<void> {
+  if (!tracker?.enabled) return;
+  try {
+    const body: any = await response.json();
+    if (body && typeof body.id === 'string') {
+      tracker.record(body.id);
+    }
+  } catch (error) {
+    console.error('Could not read the sent Discord message id; it will not be auto-deleted:', error);
   }
 }

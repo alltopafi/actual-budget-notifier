@@ -10,6 +10,7 @@ Built with native TypeScript, it uses the official `@actual-app/api` Node.js cli
 - 🔄 **Split Transaction Support**: Displays parent transactions along with a detailed list of their subtransaction splits and categories.
 - 🗃️ **State Persistence**: Uses a local state file (`data/state.json`) to track already notified transactions, preventing double-notifications on container restarts.
 - 🧹 **Automatic Historical Cleanup**: Prunes transaction IDs older than 30 days from the state file to prevent unbounded file growth.
+- 🗑️ **Auto-Delete Old Messages**: With `MESSAGE_RETENTION_DAYS` set, deletes its own Discord messages once they are older than that many days.
 - 📦 **Discord Webhook Batching**: Batches up to 10 transaction embeds per Discord webhook request to respect rate limits.
 - 🏦 **Optional Bank Sync**: Can trigger bank synchronization (`runBankSync`) on each scan to fetch transactions automatically.
 - 🛡️ **Security-First Docker Image**: Builds using a multi-stage process and runs as a non-root `node` user.
@@ -33,6 +34,8 @@ Create a `.env` file in the root directory (see `.env.example`). The service exp
 - `TRIGGER_BANK_SYNC`: Set to `true` to trigger Actual's bank sync before scanning. Defaults to `false`.
 - `ACTUAL_DATA_DIR`: Directory where Actual Budget will store its sqlite cache. Defaults to `data/actual-data`.
 - `STATE_FILE_PATH`: Path to the JSON state file. Defaults to `data/state.json`.
+- `MESSAGE_RETENTION_DAYS`: Delete the notifier's own Discord messages (transactions and reports) once they are this many days old. Defaults to `0`, which keeps them forever. Old messages are checked after each scan; only messages sent after this was turned on are tracked.
+- `MESSAGE_STORE_PATH`: Path to the JSON file listing sent message IDs. Defaults to `data/discord-messages.json`.
 - `API_KEY`: *(Optional, secret)* If set, `POST /scan` and `POST /report` require this key via `Authorization: Bearer <key>` or `X-API-Key: <key>` (same scheme as `actual-budget-input`). If unset, the endpoints are unauthenticated.
 
 ---

@@ -1,6 +1,7 @@
 import * as api from '@actual-app/api';
 import { State, isNotified, addNotified, pruneOldTransactions, saveState } from './state';
 import { sendDiscordNotification, TransactionRecord, sendDiscordReport } from './discord';
+import { MessageTracker } from './messageTracker';
 
 export interface NotifierConfig {
   actualServerUrl: string;
@@ -20,7 +21,7 @@ export interface NotifierConfig {
 /**
  * Checks for new transactions in Actual Budget and sends notifications.
  */
-export async function checkNewTransactions(config: NotifierConfig, state: State): Promise<void> {
+export async function checkNewTransactions(config: NotifierConfig, state: State, tracker?: MessageTracker): Promise<void> {
   console.log('Initializing connection to Actual Server...');
   
   await api.init({
@@ -213,7 +214,7 @@ export async function checkNewTransactions(config: NotifierConfig, state: State)
       newTransactions.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
       // Send to Discord
-      await sendDiscordNotification(config.discordWebhookUrl, newTransactions);
+      await sendDiscordNotification(config.discordWebhookUrl, newTransactions, tracker);
 
       // Record as notified in the state
       for (const tx of newTransactions) {
@@ -252,7 +253,7 @@ export async function checkNewTransactions(config: NotifierConfig, state: State)
 /**
  * Generates and sends a daily category budget report to Discord.
  */
-export async function sendDailyReport(config: NotifierConfig): Promise<void> {
+export async function sendDailyReport(config: NotifierConfig, tracker?: MessageTracker): Promise<void> {
   console.log('Daily Report: Initializing connection to Actual Server...');
   await api.init({
     dataDir: config.actualDataDir,
@@ -511,7 +512,7 @@ export async function sendDailyReport(config: NotifierConfig): Promise<void> {
       }
     });
 
-    await sendDiscordReport(config.discordWebhookUrl, embeds);
+    await sendDiscordReport(config.discordWebhookUrl, embeds, tracker);
 
   } finally {
     console.log('Daily Report: Shutting down connection to Actual Server...');
